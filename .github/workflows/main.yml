@@ -28,8 +28,10 @@ jobs:
       - name: Generate Project
         run: flutter create . --project-name moon_ai --platforms=android,web
      
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Install Android SDK 35
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Configure Android SDK 35
         run: |
