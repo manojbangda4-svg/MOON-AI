@@ -1,6 +1,10 @@
 name: MOON AI Build
 
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,62 +14,116 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+
+      # 1. Checkout Repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # 2. Setup Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Setup Android SDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      # 4. Setup Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.5'
           channel: stable
+          cache: true
 
-      - name: Generate Project
-        run: flutter create . --project-name moon_ai --platforms=android,web
-     
-      - name: Setup Android SDK 35
+      # 5. Generate Flutter Platforms
+      - name: Generate Flutter Project
+        run: |
+          if [ ! -d android ] || [ ! -d web ]; then
+            flutter create . --project-name moon_ai --platforms=android,web
+          fi
+
+      # 6. Configure Android SDK 35
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          files = [
+              Path("android/app/build.gradle"),
+              Path("android/app/build.gradle.kts")
+          ]
+
+          for file in files:
+              if file.exists():
+                  text = file.read_text()
+                  text = text.replace(
+                      "compileSdk = flutter.compileSdkVersion",
+                      "compileSdk = 35"
+                  )
+                  text = text.replace(
+                      "compileSdkVersion flutter.compileSdkVersion",
+                      "compileSdkVersion 35"
+                  )
+                  file.write_text(text)
+          PY
+
+      # 7. Accept Android Licenses
+      - name: Accept Android SDK Licenses
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 
-          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "SDK Manager not found"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager not found at $SDKMANAGER"
             exit 1
           fi
 
-          echo "Using: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
 
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
+      # 8. Install Android Packages
+      - name: Install Android Packages
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
-          sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 35/g' android/app/build.gradle
-          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle
-  
+      # 9. Flutter Doctor
+      - name: Flutter Doctor
+        run: flutter doctor -v
+
+      # 10. Install Dependencies
       - name: Install Dependencies
         run: flutter pub get
 
-      - name: Build APK
+      # 11. Build Android APK
+      - name: Build Android APK
         run: flutter build apk --release
 
-      - name: Build Website
-        run: flutter build web --release
-
+      # 12. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MOON-AI-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
 
+      # 13. Build Website
+      - name: Build Website
+        run: flutter build web --release
+
+      # 14. Upload Website
       - name: Upload Website
         uses: actions/upload-artifact@v4
         with:
           name: MOON-AI-WEBSITE
           path: build/web/
+          if-no-files-found: error
