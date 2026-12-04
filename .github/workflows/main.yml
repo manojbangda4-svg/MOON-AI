@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+
   workflow_dispatch:
 
 permissions:
@@ -11,7 +12,9 @@ permissions:
 
 jobs:
   build:
+    name: Build MOON AI
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
 
@@ -26,11 +29,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 3.       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK Licenses
-        run: yes | sdkmanager --licenses
+      # 3. Setup Android SDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       # 4. Setup Flutter
       - name: Setup Flutter
@@ -40,92 +46,45 @@ jobs:
           channel: stable
           cache: true
 
-      # 5. Generate Flutter Platforms
-      - name: Generate Flutter Project
+      # 5. Generate Flutter Platforms if Missing
+      - name: Generate Flutter Platforms
         run: |
           if [ ! -d android ] || [ ! -d web ]; then
-            flutter create . --project-name moon_ai --platforms=android,web
+            flutter create . \
+              --project-name moon_ai \
+              --platforms=android,web
           fi
 
-      # 6. Configure Android SDK 35
-      - name: Configure Android SDK
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          files = [
-              Path("android/app/build.gradle"),
-              Path("android/app/build.gradle.kts")
-          ]
-
-          for file in files:
-              if file.exists():
-                  text = file.read_text()
-                  text = text.replace(
-                      "compileSdk = flutter.compileSdkVersion",
-                      "compileSdk = 35"
-                  )
-                  text = text.replace(
-                      "compileSdkVersion flutter.compileSdkVersion",
-                      "compileSdkVersion 35"
-                  )
-                  file.write_text(text)
-          PY
-
-      # 7. Accept Android Licenses
-      - name: Accept Android SDK Licenses
-        shell: bash
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager not found at $SDKMANAGER"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
-
-      # 8. Install Android Packages
-      - name: Install Android Packages
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            --sdk_root="$SDK_ROOT" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      # 9. Flutter Doctor
+      # 6. Flutter Doctor
       - name: Flutter Doctor
         run: flutter doctor -v
 
-      # 10. Install Dependencies
+      # 7. Install Dependencies
       - name: Install Dependencies
         run: flutter pub get
 
-      # 11. Build Android APK
+      # 8. Build Android APK
       - name: Build Android APK
         run: flutter build apk --release
 
-      # 12. Upload APK
+      # 9. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MOON-AI-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 7
 
-      # 13. Build Website
+      # 10. Build Website
       - name: Build Website
         run: flutter build web --release
 
-      # 14. Upload Website
+      # 11. Upload Website
       - name: Upload Website
         uses: actions/upload-artifact@v4
         with:
           name: MOON-AI-WEBSITE
           path: build/web/
           if-no-files-found: error
+          retention-days: 7
