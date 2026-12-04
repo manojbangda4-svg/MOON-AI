@@ -10,65 +10,99 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: moon-ai-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build MOON AI
-    runs-on: ubuntu-latest
+    name: Build Android APK and Website
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     steps:
 
       # 1. Checkout Repository
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      # 2. Setup Java
+      # 2. Check Flutter Project
+      - name: Verify Project
+        shell: bash
+        run: |
+          set -e
+
+          echo "Checking Flutter project..."
+
+          if [ ! -f pubspec.yaml ]; then
+            echo "ERROR: pubspec.yaml not found!"
+            echo "Repository root is not a Flutter project."
+            exit 1
+          fi
+
+          if [ ! -d android ]; then
+            echo "ERROR: Android platform folder missing!"
+            exit 1
+          fi
+
+          if [ ! -d web ]; then
+            echo "ERROR: Web platform folder missing!"
+            echo "Run flutter create --platforms=web . locally"
+            exit 1
+          fi
+
+          echo "Flutter project verified."
+
+      # 3. Setup Java
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Setup Android SDK
+      # 4. Setup Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
-      # 4. Setup Flutter
+      # 5. Verify Java and SDK
+      - name: Verify Android Environment
+        run: |
+          java -version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          sdkmanager --version
+
+      # 6. Setup Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
           channel: stable
           cache: true
 
-      # 5. Generate Flutter Platforms if Missing
-      - name: Generate Flutter Platforms
-        run: |
-          if [ ! -d android ] || [ ! -d web ]; then
-            flutter create . \
-              --project-name moon_ai \
-              --platforms=android,web
-          fi
-
-      # 6. Flutter Doctor
+      # 7. Verify Flutter
       - name: Flutter Doctor
-        run: flutter doctor -v
+        run: |
+          flutter --version
+          flutter doctor -v
 
-      # 7. Install Dependencies
+      # 8. Install Dependencies
       - name: Install Dependencies
         run: flutter pub get
 
-      # 8. Build Android APK
+      # 9. Build APK
       - name: Build Android APK
         run: flutter build apk --release
 
-      # 9. Upload APK
-      - name: Upload APK
+      # 10. Verify APK
+      - name: Verify APK
+        run: |
+          test -f build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
+
+      # 11. Upload APK
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: MOON-AI-APK
@@ -76,11 +110,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # 10. Build Website
+      # 12. Build Website
       - name: Build Website
         run: flutter build web --release
 
-      # 11. Upload Website
+      # 13. Verify Website
+      - name: Verify Website
+        run: |
+          test -f build/web/index.html
+          ls -lh build/web/index.html
+
+      # 14. Upload Website
       - name: Upload Website
         uses: actions/upload-artifact@v4
         with:
